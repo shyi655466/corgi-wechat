@@ -1,4 +1,5 @@
 const { corgiReply } = require("../../utils/corgi-reply");
+const { getSheetPath } = require("../../utils/pet-sheets");
 const { voiceGateway } = require("../../utils/voice-config");
 
 let recorder;
@@ -32,7 +33,11 @@ Page({
     permissionDenied: false,
     busy: false,
     recording: false,
-    playingId: 0
+    playingId: 0,
+    petPose: "idle",
+    petLook: "",
+    petSheet: "",
+    stageActive: false
   },
 
   onLoad() {
@@ -40,29 +45,115 @@ Page({
     this.lastId = 0;
     this.clips = new Map();
     this.dialogue = [];
+    this.petTouchId = null;
+    getSheetPath(1).then(path => {
+      if (!this.closed) this.setData({ petSheet: path });
+    }).catch(() => {});
   },
 
   onShow() {
     this.visible = true;
+    this.setData({ stageActive: true });
+  },
+
+  onReady() {
+    this.measurePetScene();
+  },
+
+  onResize() {
+    this.measurePetScene();
   },
 
   onHide() {
     this.visible = false;
+    this.petTouchId = null;
+    this.resetPetLook();
     this.token++;
     this.task?.abort();
     this.task = null;
     if (recordingPage === this) recorder.stop();
     this.stopPlayback();
-    this.setData({ busy: false, recording: false, playingId: 0, status: "", error: false });
+    this.setData({
+      busy: false, recording: false, playingId: 0, status: "", error: false,
+      petPose: "idle", petLook: "", stageActive: false
+    });
   },
 
   onUnload() {
+    this.closed = true;
     this.visible = false;
+    this.resetPetLook();
     this.token++;
     this.task?.abort();
     if (recordingPage === this) recorder.stop();
-    this.player?.destroy();
+    this.stopPlayback();
     for (const filePath of this.clips.values()) this.deleteClip(filePath);
+  },
+
+  measurePetScene() {
+    this.createSelectorQuery().select(".pet-stage-scene").boundingClientRect(rect => {
+      if (!this.closed && rect?.width && rect.height) this.petScene = rect;
+    }).exec();
+  },
+
+  setPetLook(x, y) {
+    const horizontal = Math.max(-1, Math.min(1, x));
+    const vertical = Math.max(-1, Math.min(1, y));
+    const look = `translate(${Math.round(horizontal * 9)}px, ${Math.round(vertical * 7)}px) rotate(${Math.round(horizontal * 6)}deg)`;
+    if (look !== this.data.petLook) this.setData({ petLook: look });
+  },
+
+  resetPetLook() {
+    clearTimeout(this.petLookTimer);
+    if (this.visible && this.data.petLook) this.setData({ petLook: "" });
+  },
+
+  glanceAt(x, y) {
+    if (!this.visible || this.petTouchId !== null) return;
+    clearTimeout(this.petLookTimer);
+    this.setPetLook(x, y);
+    this.petLookTimer = setTimeout(() => this.resetPetLook(), 640);
+  },
+
+  petLookX(x) {
+    const scene = this.petScene;
+    return scene && Number.isFinite(x) ? ((x - scene.left) / scene.width) * 2 - 1 : -0.35;
+  },
+
+  lookAtTouch(touch) {
+    const scene = this.petScene;
+    const x = touch.clientX ?? touch.pageX;
+    const y = touch.clientY ?? touch.pageY;
+    if (!scene || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    this.setPetLook(this.petLookX(x), ((y - scene.top) / scene.height) * 2 - 0.9);
+  },
+
+  onPetTouchStart(event) {
+    const touch = event.changedTouches?.[0];
+    if (!this.visible || !touch || this.petTouchId !== null) return;
+    this.petTouchId = touch.identifier;
+    this.petTouchUpdatedAt = -Infinity;
+    clearTimeout(this.petLookTimer);
+    this.lookAtTouch(touch);
+  },
+
+  onPetTouchMove(event) {
+    const now = Date.now();
+    if (this.petTouchId === null || now - this.petTouchUpdatedAt < 32) return;
+    const touch = event.changedTouches?.find(item => item.identifier === this.petTouchId);
+    if (!touch) return;
+    this.petTouchUpdatedAt = now;
+    this.lookAtTouch(touch);
+  },
+
+  onPetTouchEnd(event) {
+    if (this.petTouchId === null || event.touches?.some(touch => touch.identifier === this.petTouchId)) return;
+    this.petTouchId = null;
+    this.resetPetLook();
+  },
+
+  onDraftFocus() {
+    this.glanceAt(0.3, 1);
   },
 
   onDraft(event) {
@@ -73,14 +164,17 @@ Page({
     return this.visible && token === this.token;
   },
 
-  begin(status) {
+  begin(status, petPose = "thinking") {
     this.stopPlayback();
-    this.setData({ busy: true, status, error: false });
+    this.setData({ busy: true, status, error: false, petPose });
     return ++this.token;
   },
 
   fail(status) {
-    if (this.visible) this.setData({ status, error: true, busy: false, recording: false });
+    if (!this.visible) return;
+    this.stopPlayback();
+    if (this.petTouchId === null) this.resetPetLook();
+    this.setData({ status, error: true, busy: false, recording: false, petPose: "idle" });
   },
 
   addMessage(kind, text, note = "") {
@@ -102,14 +196,14 @@ Page({
 
   async onRecordTap() {
     if (this.data.recording) {
-      this.setData({ recording: false, status: "正在结束录音…" });
+      this.setData({ recording: false, petPose: "thinking", status: "正在结束录音…" });
       recorder.stop();
       return;
     }
     if (this.data.busy) return;
     if (!voiceGateway().url) return this.fail("请用微信扫描最新开发预览码，再试录音。");
     if (recordingPage) return this.fail("录音正在结束，请稍后再试。");
-    const token = this.begin("正在申请麦克风权限…");
+    const token = this.begin("正在申请麦克风权限…", "idle");
     try {
       await new Promise((resolve, reject) => wx.authorize({ scope: "scope.record", success: resolve, fail: reject }));
     } catch {
@@ -144,7 +238,8 @@ Page({
 
   recordingStarted() {
     if (this.isCurrent(this.recordingToken)) {
-      this.setData({ recording: true, status: "正在听你说话，最长 20 秒。" });
+      this.setData({ recording: true, petPose: "listening", status: "正在听你说话，最长 20 秒。" });
+      this.glanceAt(0, -1);
     } else {
       recorder.stop();
     }
@@ -156,7 +251,7 @@ Page({
     if (!tempFilePath || (typeof duration === "number" && duration < 300)) {
       return this.fail("录音太短，再说一次吧。");
     }
-    this.setData({ recording: false, status: "正在转写录音…" });
+    this.setData({ recording: false, petPose: "thinking", status: "正在转写录音…" });
     try {
       const pcm = await new Promise((resolve, reject) => wx.getFileSystemManager().readFile({
         filePath: tempFilePath,
@@ -212,15 +307,18 @@ Page({
     const id = Number(event.currentTarget.dataset.id);
     if (this.data.playingId === id) {
       this.stopPlayback();
+      if (this.petTouchId === null) this.resetPetLook();
       return;
     }
     const clip = this.clips.get(id);
+    const message = clip ? null : this.data.messages.find(item => item.id === id);
+    if (!clip && !message) return;
+    this.glanceAt(this.petLookX(event.detail?.x), 0.85);
     if (clip) {
       this.playClip(id, clip);
-      return;
+    } else {
+      this.generateSpeech(id, message.text, this.begin("正在生成语音…"));
     }
-    const message = this.data.messages.find(item => item.id === id);
-    if (message) this.generateSpeech(id, message.text, this.begin("正在生成语音…"));
   },
 
   async generateSpeech(id, text, token) {
@@ -252,9 +350,10 @@ Page({
 
   stopPlayback() {
     if (!this.player) return;
-    this.player.destroy();
+    const player = this.player;
     this.player = null;
-    if (this.visible) this.setData({ playingId: 0 });
+    player.destroy();
+    if (this.visible) this.setData({ playingId: 0, petPose: "idle", status: "" });
   },
 
   playClip(id, path) {
@@ -265,13 +364,19 @@ Page({
       const reset = () => {
         if (this.player === player) this.stopPlayback();
       };
+      player.onPlay(() => {
+        if (this.visible && this.player === player) {
+          this.setData({ petPose: "speaking", status: "" });
+        }
+      });
       player.onEnded(reset);
+      player.onStop(reset);
+      player.onPause(reset);
       player.onError(() => {
         if (this.player !== player) return;
-        reset();
         this.fail("语音播放失败，可以再点一次播放。");
       });
-      this.setData({ playingId: id, status: "", error: false });
+      this.setData({ playingId: id, petPose: "thinking", status: "正在准备播放…", error: false });
       player.src = path;
       player.play();
     } catch {

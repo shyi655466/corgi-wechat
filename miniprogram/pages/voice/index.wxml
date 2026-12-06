@@ -1,10 +1,41 @@
 <view class="voice-page">
+  <view
+    class="pet-stage pet-stage--{{petPose}} {{stageActive ? '' : 'pet-stage--paused'}}"
+    bindtouchstart="onPetTouchStart"
+    bindtouchmove="onPetTouchMove"
+    bindtouchend="onPetTouchEnd"
+    bindtouchcancel="onPetTouchEnd"
+  >
+    <view class="pet-stage-scene" aria-hidden="true">
+      <block wx:if="{{petSheet}}">
+        <view class="pet-stage-look {{petLook ? 'pet-stage-look--active' : ''}}" style="{{petLook ? 'transform: ' + petLook : ''}}">
+          <view class="pet-stage-dog">
+            <view class="pet-stage-frame pet-stage-frame--rest">
+              <image class="pet-stage-sheet pet-stage-sheet--rest" src="{{petSheet}}" mode="scaleToFill" />
+            </view>
+            <view class="pet-stage-frame pet-stage-frame--alert">
+              <image class="pet-stage-sheet pet-stage-sheet--alert" src="{{petSheet}}" mode="scaleToFill" />
+            </view>
+          </view>
+        </view>
+        <view class="pet-stage-quilt">
+          <image class="pet-stage-sheet pet-stage-sheet--quilt" src="{{petSheet}}" mode="scaleToFill" />
+        </view>
+      </block>
+    </view>
+    <view class="pet-stage-copy">
+      <text class="pet-stage-name">被窝柯基</text>
+      <view class="pet-stage-status">
+        <view class="pet-stage-signal" aria-hidden="true">
+          <view></view><view></view><view></view>
+        </view>
+        <text aria-live="polite">{{!error && status ? status : (petPose === 'speaking' ? '正在说话' : '在被窝里等你')}}</text>
+      </view>
+    </view>
+  </view>
   <scroll-view class="conversation" scroll-y scroll-into-view="{{lastMessage}}">
     <view class="messages">
-      <view wx:if="{{!messages.length}}" class="welcome">
-        <text class="welcome-title">我在被窝里呢</text>
-        <text class="welcome-text">说句话，或打几个字，我会回你。</text>
-      </view>
+      <view wx:if="{{!messages.length}}" class="welcome">说句话，或打几个字，我会回你。</view>
       <view wx:for="{{messages}}" wx:key="id" id="message-{{item.id}}" class="message {{item.kind}}">
         <view class="bubble">
           <text class="speaker">{{item.kind === 'user' ? '你' : item.kind === 'read' ? '朗读' : '被窝柯基'}}</text>
@@ -22,7 +53,7 @@
     </view>
   </scroll-view>
   <view class="composer">
-    <view wx:if="{{status}}" class="status {{error ? 'error' : ''}}" aria-live="polite">{{status}}</view>
+    <view wx:if="{{status && error}}" class="status" aria-live="polite">{{status}}</view>
     <button wx:if="{{permissionDenied}}" class="listen" bindtap="onMicSettings">麦克风设置</button>
     <button class="record {{recording ? 'recording' : ''}} {{busy && !recording ? 'muted' : ''}}" disabled="{{busy && !recording}}" bindtap="onRecordTap">
       {{recording ? '说完了，转成文字' : '开始录音'}}
@@ -30,6 +61,7 @@
     <textarea
       class="draft"
       value="{{draft}}"
+      bindfocus="onDraftFocus"
       bindinput="onDraft"
       disabled="{{busy}}"
       maxlength="400"
