@@ -1,6 +1,7 @@
 "use strict";
 
 const { drawPetHud, resetBounds, voiceBounds } = require("./pet-hud");
+const { createEyeTexture } = require("./pet-eyes");
 const { getSheetPath, sheetCount } = require("./pet-sheets");
 
 // Canvas choreography ported from the final starry HTML edition.
@@ -78,7 +79,6 @@ function createPetGame({ canvas, createSurface, onView, onVoice, pixelRatio, les
       r: 0.75 + (i % 4) * 0.45,
       twinkleSpeed: 1.1 + (i % 7) * 0.32,
       phase: i * 1.37,
-      depth: 0.3 + (i % 3) * 0.35,
       tint: i % 5 === 0 ? "#ffe7ba" : (i % 4 === 0 ? "#d2dcff" : "#f7f3ff")
     })),
     fireflies: Array.from({ length: 13 }, (_, i) => ({
@@ -271,6 +271,10 @@ function createPetGame({ canvas, createSurface, onView, onVoice, pixelRatio, les
     squashX: new Spring(1, 210, 16),
     squashY: new Spring(1, 210, 16),
     headSwayX: new Spring(0, 145, 15),    // soft-body upper-head lateral sway (rub/cursor)
+    followX: new Spring(0, 168, 19),
+    followY: new Spring(0, 168, 19),
+    gazeX: new Spring(0, 430, 35),
+    gazeY: new Spring(0, 430, 35),
     headSquish: new Spring(0, 190, 16),   // soft-body vertical head squish on petting
     earBendL: new Spring(0, 210, 11.2),   // continuous smooth left-ear bounce (zero crack!)
     earBendR: new Spring(0, 210, 11.2),   // continuous smooth right-ear bounce (zero crack!)
@@ -623,6 +627,17 @@ function createPetGame({ canvas, createSurface, onView, onVoice, pixelRatio, les
   let gesture = null;
   let activePointer = null;
   let lastBgTapAt = null;
+  let lookUntil = 0;
+
+  function glanceAtControl(kind) {
+    if (!lastUi.ready || activePointer) return;
+    const bounds = kind === "voice" ? voiceBounds : resetBounds;
+    const button = bounds(view.w, controls);
+    const point = screenToStage(button.x + button.width / 2, button.y + button.height / 2);
+    state.pointerX = point.x;
+    state.pointerY = point.y;
+    lookUntil = clock() + 460;
+  }
 
   function beginQuiltDrag(sx, sy) {
     quiltDragStart = quiltDragSprings.map(spring => [spring, spring.target, spring.stiffness, spring.damping]);
@@ -696,6 +711,7 @@ function createPetGame({ canvas, createSurface, onView, onVoice, pixelRatio, les
   function touchStart(e, fromGrab) {
     if (activePointer || !lastUi.ready) return;
     activePointer = { id: e.pointerId };
+    lookUntil = 0;
     const pt = screenToStage(e.x, e.y);
     const grip = grabPosition();
     if (fromGrab || (lastUi.ready && Math.hypot(e.x - grip.x, e.y - grip.y) <= 24)) {
@@ -854,7 +870,10 @@ function createPetGame({ canvas, createSurface, onView, onVoice, pixelRatio, les
     state.earPullSide = 0;
     state.earPullAmt = 0;
     state.earPullX = 0;
-    if (cancel) lastBgTapAt = null;
+    if (cancel) {
+      lastBgTapAt = null;
+      lookUntil = 0;
+    }
 
     if (state.draggingQuilt) {
       endQuiltDrag(!cancel);
@@ -875,6 +894,7 @@ function createPetGame({ canvas, createSurface, onView, onVoice, pixelRatio, les
       onVoice?.();
     } else if (kind === "moon") {
       triggerMoonChime();
+      lookUntil = clock() + 460;
     } else if (kind === "quiltBody") {
       triggerPeekaboo();
     } else if (kind === "nose") {
@@ -899,6 +919,7 @@ function createPetGame({ canvas, createSurface, onView, onVoice, pixelRatio, les
         triggerWakeStretch(true);
       } else {
         lastBgTapAt = now;
+        lookUntil = now + 460;
       }
     }
   }
@@ -918,6 +939,7 @@ function createPetGame({ canvas, createSurface, onView, onVoice, pixelRatio, les
     state.earBlushTimer = 0;
     particles.length = 0;
     setPose("rest", { quiet: true });
+    glanceAtControl("reset");
     say("它探出头，等你摸一摸。");
   }
 
@@ -925,9 +947,10 @@ function createPetGame({ canvas, createSurface, onView, onVoice, pixelRatio, les
   // 8. Soft-Body Deformed Sprite Renderer (24 Horizontal Mesh Strips)
   //    Supports rendering into any target context (main or offscreen morph buffer!)
   // =========================================================================
+  const eyeTextures = new Map();
+
   function drawDeformedSprite(key, cx, cy, rot, scaleX, scaleY, opts = {}, targetCtx = ctx) {
     const sp = SPRITES[key];
-    const img = images[sp.sheet];
     if (!loadedSheets.has(sp.sheet)) return;
 
     const dw = sp.sw * sp.scale;
@@ -940,10 +963,25 @@ function createPetGame({ canvas, createSurface, onView, onVoice, pixelRatio, les
       bellyWiggle = 0, // tummy jiggle on belly rub / plush landing inertia
       skewX = 0,
       earBendL = 0,    // independent left-ear vertical/outward bounce!
-      earBendR = 0     // independent right-ear vertical/outward bounce!
+      earBendR = 0,    // independent right-ear vertical/outward bounce!
+      gazeX = 0,
+      gazeY = 0
     } = opts;
 
     if (alpha <= 0.005) return;
+
+    const img = images[sp.sheet];
+    const irisX = Math.round(clamp(gazeX, -1, 1) * 32) / 4;
+    const irisY = Math.round(clamp(gazeY, -1, 1) * 22) / 4;
+    let texture;
+    if (irisX || irisY) {
+      if (!eyeTextures.has(key)) eyeTextures.set(key, createEyeTexture(key, img, sp, createSurface));
+      texture = eyeTextures.get(key)?.draw(irisX, irisY);
+      if (!texture) eyeTextures.set(key, null);
+    }
+    const source = texture ?? img;
+    const sourceX = texture ? 0 : sp.sx;
+    const sourceY = texture ? 0 : sp.sy;
 
     targetCtx.save();
     targetCtx.globalAlpha = clamp(alpha, 0, 1);
@@ -1011,15 +1049,15 @@ function createPetGame({ canvas, createSurface, onView, onVoice, pixelRatio, les
           const cellW = Math.max(0.5, x1 - x0);
           const cellH = Math.max(0.5, y1 - y0);
           targetCtx.drawImage(
-            img,
-            sp.sx + j * srcColW, sp.sy + i * srcStep, srcColW + 0.4, srcStep + 0.4,
+            source,
+            sourceX + j * srcColW, sourceY + i * srcStep, srcColW + 0.4, srcStep + 0.4,
             x0, y0, cellW + 1.0, cellH + overlap
           );
         }
       } else {
         targetCtx.drawImage(
-          img,
-          sp.sx, sp.sy + i * srcStep, sp.sw, srcStep,
+          source,
+          sourceX, sourceY + i * srcStep, sp.sw, srcStep,
           drawX, drawY, drawW, dstStep + overlap
         );
       }
@@ -1208,7 +1246,24 @@ function createPetGame({ canvas, createSurface, onView, onVoice, pixelRatio, les
     // 5. Dynamic soft-body targets from cursor, rubbing & Combo 1 special micro-actions!
     const headRub = state.rubbingPart === "head" ? state.rubEnergy : 0;
     const bellyRub = state.rubbingPart === "belly" ? state.rubEnergy : 0;
-    const lookX = (state.pointerActive && !state.covered && state.rollProgress < 0.2)
+    const followTouch = state.pointerActive && (
+      gesture?.kind === "background" || gesture?.kind === "moon" ||
+      gesture?.kind === "voice" || gesture?.kind === "reset"
+    );
+    const canFollow = !reducedMotion.matches && !state.covered && !state.draggingQuilt &&
+      state.rollTarget === 0 && state.rollProgress < 0.16 &&
+      state.sneezeTimer < 0 && state.stretchTimer < 0;
+    const follow = canFollow && (followTouch || (!activePointer && now < lookUntil));
+    const gaze = follow || (canFollow && state.pointerActive && !state.rubbingPart && !state.earPullSide);
+    const targetX = clamp((state.pointerX - STAGE_W / 2) / 210, -1, 1);
+    const targetY = clamp((state.pointerY - 256) / 180, -1, 1);
+    if (follow && followTouch) state.lastInteractAt = now;
+    rig.followX.set(follow ? targetX : 0);
+    rig.followY.set(follow ? targetY : 0);
+    rig.gazeX.set(gaze ? targetX : 0);
+    rig.gazeY.set(gaze ? targetY : 0);
+
+    const lookX = (state.pointerActive && !followTouch && !state.covered && state.rollProgress < 0.2)
       ? clamp((state.pointerX - state.headHit.x) / 220, -1, 1)
       : 0;
 
@@ -1430,13 +1485,17 @@ function createPetGame({ canvas, createSurface, onView, onVoice, pixelRatio, les
         const tLean = smoothstep(0, 0.165, r);
         const fadeOutT = smoothstep(0.130, 0.175, r);
         const opRest = r > 0.130 ? clamp((1 - fadeOutT) * 2.0, 0, 1) : 1;
+        const followWeight = (1 - smoothstep(0.05, 0.14, r)) * (1 - smoothstep(0.2, 0.8, tuck));
+        const followSway = rig.followX.x * 14 * followWeight;
 
         const baseX = 300 + lean * 8 - tuck * 6 - 6 * tLean;
-        const baseY = 566 - lean * 20 + tuck * 46 + rig.hopY.x * 0.35 + rig.peekLiftY.x + 14 * tLean;
+        const baseY = 566 - lean * 20 + tuck * 46 + rig.hopY.x * 0.35 + rig.peekLiftY.x + 14 * tLean
+          + rig.followY.x * 14 * followWeight;
         const baseScale = 1 + lean * 0.068 - tuck * 0.025;
         const sx = baseScale * rig.squashX.x;
         const sy = baseScale * rig.squashY.x * (1 - tLean * 0.025);
-        const rot = rig.tilt.x - 0.11 * tLean + state.sneezeShakeRot + state.stretchShakeRot;
+        const rot = rig.tilt.x - 0.11 * tLean + state.sneezeShakeRot + state.stretchShakeRot
+          + rig.followX.x * 0.07 * followWeight;
 
         if (r < 0.16) {
           const spRef = SPRITES.rest;
@@ -1444,16 +1503,17 @@ function createPetGame({ canvas, createSurface, onView, onVoice, pixelRatio, les
           const dhRef = spRef.sh * spRef.scale;
           const cosR = Math.cos(rot), sinR = Math.sin(rot);
           const toWorld = (u, v) => {
-            const lx = (u - spRef.ax) * dwRef * sx;
+            const lx = ((u - spRef.ax) * dwRef + followSway * Math.pow(1 - v, 1.55)) * sx;
             const ly = (v - spRef.ay) * dhRef * sy;
             return { x: baseX + lx * cosR - ly * sinR, y: baseY + lx * sinR + ly * cosR };
           };
           const noseW = toWorld(0.490, 0.434);
           const earLW = toWorld(0.240, 0.160);
           const earRW = toWorld(0.789, 0.213);
+          const headW = toWorld(spRef.ax, spRef.ay - 310 / dhRef);
 
-          state.headHit.x = baseX + rig.headSwayX.x * 0.4;
-          state.headHit.y = baseY - 310 * sy;
+          state.headHit.x = headW.x + rig.headSwayX.x * 0.4;
+          state.headHit.y = headW.y;
           state.headHit.rx = 118;
           state.headHit.ry = 122;
           state.noseHit.x = noseW.x;
@@ -1466,12 +1526,14 @@ function createPetGame({ canvas, createSurface, onView, onVoice, pixelRatio, les
 
         const alertW = clamp(rig.alertMix.x, 0, 1);
         const deformOpts = {
-          swayX: rig.headSwayX.x + state.sneezeShakeX + state.stretchShakeX - 4 * tLean,
+          swayX: rig.headSwayX.x + followSway + state.sneezeShakeX + state.stretchShakeX - 4 * tLean,
           squishTop: rig.headSquish.x + 0.08 * tLean,
           breath,
           skewX: clamp(state.rollVel * 0.07, -0.22, 0.22),
           earBendL: rig.earBendL.x,
           earBendR: rig.earBendR.x,
+          gazeX: rig.gazeX.x * followWeight,
+          gazeY: rig.gazeY.x * followWeight,
           alpha: 1
         };
 
@@ -1790,8 +1852,6 @@ function createPetGame({ canvas, createSurface, onView, onVoice, pixelRatio, les
 
   function drawNightAtmosphere() {
     const t = nightSky.time;
-    const px = state.pointerActive ? clamp((state.pointerX - 300) / 300, -1, 1) : 0;
-    const py = state.pointerActive ? clamp((state.pointerY - 300) / 300, -1, 1) : 0;
 
     // 1. Deep velvety twilight-indigo night sky gradient
     const sky = ctx.createLinearGradient(0, 0, 0, view.h);
@@ -1804,8 +1864,8 @@ function createPetGame({ canvas, createSurface, onView, onVoice, pixelRatio, les
 
     // 2. Subtle drifting lavender-blue aurora / twilight cloud wisps (properly scaled radial falloff -> zero edge!)
     for (const c of nightSky.clouds) {
-      const cx = (c.u - 0.15) * view.w - px * 14;
-      const cy = c.v * view.h - py * 8;
+      const cx = (c.u - 0.15) * view.w;
+      const cy = c.v * view.h;
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate(-0.06);
@@ -1821,11 +1881,11 @@ function createPetGame({ canvas, createSurface, onView, onVoice, pixelRatio, les
       ctx.restore();
     }
 
-    // 3. Multi-depth twinkling starfield with soft cursor parallax
+    // 3. Twinkling stars at fixed positions
     ctx.save();
     for (const s of nightSky.stars) {
-      const sx = s.u * view.w - px * 10 * s.depth;
-      const sy = s.v * view.h - py * 7 * s.depth;
+      const sx = s.u * view.w;
+      const sy = s.v * view.h;
       const tw = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(t * s.twinkleSpeed + s.phase));
       ctx.globalAlpha = tw;
       ctx.fillStyle = s.tint;
@@ -1879,9 +1939,7 @@ function createPetGame({ canvas, createSurface, onView, onVoice, pixelRatio, les
     }
 
     // 5. Luminous Clickable Crescent Moon in stage coordinates
-    const mScreen = stageToScreen(nightSky.moonX, nightSky.moonY);
-    const mx = mScreen.x - px * 12;
-    const my = mScreen.y - py * 8;
+    const { x: mx, y: my } = stageToScreen(nightSky.moonX, nightSky.moonY);
     const mScale = view.scale;
     const moonBreath = 1 + Math.sin(t * 1.1) * 0.04 + nightSky.moonPulse * 0.25;
 
@@ -2023,6 +2081,11 @@ function createPetGame({ canvas, createSurface, onView, onVoice, pixelRatio, les
     if (frame !== null) canvas.cancelAnimationFrame(frame);
     frame = null;
     if (activePointer) finishInteraction(true);
+    lookUntil = 0;
+    rig.followX.snap(0);
+    rig.followY.snap(0);
+    rig.gazeX.snap(0);
+    rig.gazeY.snap(0);
   }
 
   function dispose() {
@@ -2048,7 +2111,7 @@ function createPetGame({ canvas, createSurface, onView, onVoice, pixelRatio, les
       loadedSheets.add(index);
       if (loadedSheets.size === sheetCount) {
         publishUi({ ready: true });
-        say("它探出头，点一点或轻轻搓它的头吧。", 5200);
+        say("在星空里滑动，柯基会跟着看。也可以摸摸它的头。", 5200);
       }
     };
     const onLoadFailure = () => {
@@ -2062,7 +2125,7 @@ function createPetGame({ canvas, createSurface, onView, onVoice, pixelRatio, les
     }, onLoadFailure);
   }
 
-  return { resize, resume, pause, dispose, reset, touchStart, touchMove, touchEnd, cancelTouch };
+  return { resize, resume, pause, dispose, reset, touchStart, touchMove, touchEnd, cancelTouch, glanceAtControl };
 }
 
 module.exports = { createPetGame };

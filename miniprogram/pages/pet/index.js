@@ -124,6 +124,10 @@ Page({
     this.game?.reset();
   },
 
+  onVoicePress() {
+    this.game?.glanceAtControl("voice");
+  },
+
   onVoice() {
     if (this.voiceOpening) return;
     this.voiceOpening = true;

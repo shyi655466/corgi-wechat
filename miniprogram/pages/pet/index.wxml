@@ -30,6 +30,7 @@
     class="voice"
     style="right:{{resetRight + 86}}px;top:{{resetTop}}px"
     aria-label="和柯基说话"
+    bindtouchstart="onVoicePress"
     bindtap="onVoice"
   >语音</button>
   <view class="reply" aria-live="polite">{{reply}}</view>
