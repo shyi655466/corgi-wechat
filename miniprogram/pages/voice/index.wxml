@@ -1,0 +1,46 @@
+<view class="voice-page">
+  <scroll-view class="conversation" scroll-y scroll-into-view="{{lastMessage}}">
+    <view class="messages">
+      <view wx:if="{{!messages.length}}" class="welcome">
+        <text class="welcome-title">我在被窝里呢</text>
+        <text class="welcome-text">说句话，或打几个字，我会回你。</text>
+      </view>
+      <view wx:for="{{messages}}" wx:key="id" id="message-{{item.id}}" class="message {{item.kind}}">
+        <view class="bubble">
+          <text class="speaker">{{item.kind === 'user' ? '你' : item.kind === 'read' ? '朗读' : '被窝柯基'}}</text>
+          <text class="message-text" user-select>{{item.text}}</text>
+          <text wx:if="{{item.note}}" class="reply-note">{{item.note}}</text>
+          <button
+            wx:if="{{item.kind !== 'user'}}"
+            class="listen"
+            disabled="{{busy}}"
+            data-id="{{item.id}}"
+            bindtap="onListen"
+          >{{playingId === item.id ? '停止' : item.audio ? '播放语音' : '生成语音'}}</button>
+        </view>
+      </view>
+    </view>
+  </scroll-view>
+  <view class="composer">
+    <view wx:if="{{status}}" class="status {{error ? 'error' : ''}}" aria-live="polite">{{status}}</view>
+    <button wx:if="{{permissionDenied}}" class="listen" bindtap="onMicSettings">麦克风设置</button>
+    <button class="record {{recording ? 'recording' : ''}} {{busy && !recording ? 'muted' : ''}}" disabled="{{busy && !recording}}" bindtap="onRecordTap">
+      {{recording ? '说完了，转成文字' : '开始录音'}}
+    </button>
+    <textarea
+      class="draft"
+      value="{{draft}}"
+      bindinput="onDraft"
+      disabled="{{busy}}"
+      maxlength="400"
+      placeholder="写给被窝柯基…"
+      placeholder-class="draft-placeholder"
+      adjust-position
+    />
+    <view class="actions">
+      <button class="secondary {{!draft || busy ? 'muted' : ''}}" disabled="{{!draft || busy}}" bindtap="onReadText">朗读文字</button>
+      <button class="primary {{!draft || busy ? 'muted' : ''}}" disabled="{{!draft || busy}}" bindtap="onSendText">发送</button>
+    </view>
+    <text class="privacy-note">录音由豆包转写，对话文字由 DeepSeek 用来生成回复。</text>
+  </view>
+</view>

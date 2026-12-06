@@ -1,0 +1,36 @@
+<view class="scene">
+  <canvas
+    class="stage"
+    id="stage"
+    type="2d"
+    catchtouchstart="onStageStart"
+    catchtouchmove="onTouchMove"
+    catchtouchend="onTouchEnd"
+    catchtouchcancel="onTouchCancel"
+  />
+  <button
+    wx:if="{{ready}}"
+    class="grab"
+    style="left:{{grabX}}px;top:{{grabY}}px"
+    aria-label="{{grabLabel}}"
+    catchtouchstart="onGrabStart"
+    catchtouchmove="onTouchMove"
+    catchtouchend="onTouchEnd"
+    catchtouchcancel="onTouchCancel"
+  />
+  <button
+    wx:if="{{ready}}"
+    class="reset"
+    style="right:{{resetRight}}px;top:{{resetTop}}px"
+    aria-label="再玩一次"
+    bindtap="onReset"
+  >再玩一次</button>
+  <button
+    wx:if="{{ready}}"
+    class="voice"
+    style="right:{{resetRight + 86}}px;top:{{resetTop}}px"
+    aria-label="和柯基说话"
+    bindtap="onVoice"
+  >语音</button>
+  <view class="reply" aria-live="polite">{{reply}}</view>
+</view>

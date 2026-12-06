@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f2ef">
+  <meta name="description" content="摸摸被窝柯基的头，再把条纹被盖好。">
+  <title>被窝柯基</title>
+  <link rel="preload" href="./assets/corgi-photo-sprites.png" as="image">
+  <link rel="preload" href="./assets/corgi-roll-sprites.png" as="image">
+  <link rel="stylesheet" href="./style.css">
+  <script src="./motion.js" defer></script>
+  <script src="./play.js" defer></script>
+</head>
+<body>
+  <main class="scene" id="scene" data-pose="rest" data-covered="false" data-dragging="false" aria-label="被窝柯基">
+    <div class="dog" aria-hidden="true">
+      <div class="dog-motion" id="dog-motion" data-frame="rest">
+        <div class="dog-breath">
+          <div class="sprite dog-rest" data-sprite="rest"></div>
+          <div class="sprite dog-alert" data-sprite="alert"></div>
+          <div class="sprite dog-roll-in" data-sprite="rollIn"></div>
+          <div class="sprite dog-roll-side" data-sprite="rollSide"></div>
+          <div class="sprite dog-belly" data-sprite="belly"></div>
+        </div>
+      </div>
+    </div>
+    <div class="quilt" id="quilt">
+      <div class="sprite quilt-art" aria-hidden="true"></div>
+      <canvas class="quilt-cloth" aria-hidden="true" hidden></canvas>
+      <button class="grab" id="grab" type="button" aria-label="向上拖被角盖被子" aria-describedby="quilt-hint">
+        <span aria-hidden="true"></span>
+      </button>
+    </div>
+    <span class="roll-shadow" aria-hidden="true"></span>
+    <button class="pet" id="pet" type="button" aria-label="摸摸柯基的头" aria-describedby="pet-hint"></button>
+    <div class="effects" id="effects" aria-hidden="true"></div>
+
+    <div class="reply" role="status" aria-live="polite">
+      <p id="response">它探出头，等你摸一摸。</p>
+    </div>
+    <span class="visually-hidden" id="pet-hint">连点三下头顶</span>
+    <span class="visually-hidden" id="quilt-hint">向上拖紫色被角</span>
+    <div class="controls">
+      <button id="reset" type="button">再玩一次</button>
+      <button id="fullscreen" type="button" aria-pressed="false" hidden>全屏</button>
+    </div>
+  </main>
+</body>
+</html>

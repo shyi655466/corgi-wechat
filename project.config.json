@@ -1,0 +1,41 @@
+{
+  "appid": "wx9f7aed426d4c7692",
+  "projectname": "被窝柯基",
+  "compileType": "miniprogram",
+  "miniprogramRoot": "miniprogram/",
+  "libVersion": "3.18.2",
+  "packOptions": {
+    "ignore": [
+      { "type": "file", "value": "assets/sheet-1.webp" },
+      { "type": "file", "value": "assets/sheet-2.webp" },
+      { "type": "file", "value": "assets/sheet-3.webp" }
+    ],
+    "include": []
+  },
+  "setting": {
+    "es6": true,
+    "minified": true,
+    "urlCheck": true,
+    "coverView": true,
+    "postcss": false,
+    "compileWorklet": false,
+    "uglifyFileName": false,
+    "uploadWithSourceMap": true,
+    "enhance": false,
+    "packNpmManually": false,
+    "packNpmRelationList": [],
+    "minifyWXSS": true,
+    "minifyWXML": true,
+    "localPlugins": false,
+    "disableUseStrict": false,
+    "useCompilerPlugins": false,
+    "condition": false,
+    "babelSetting": {
+      "ignore": [],
+      "disablePlugins": [],
+      "outputPath": ""
+    }
+  },
+  "simulatorPluginLibVersion": {},
+  "editorSetting": {}
+}

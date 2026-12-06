@@ -1,0 +1,10 @@
+{
+  "pages": ["pages/pet/index", "pages/voice/index"],
+  "window": {
+    "navigationStyle": "custom",
+    "backgroundColor": "#181426",
+    "backgroundTextStyle": "light",
+    "pageOrientation": "portrait"
+  },
+  "style": "v2"
+}
