@@ -1,11 +1,22 @@
 import { randomUUID } from "node:crypto";
-import { setTimeout as delay } from "node:timers/promises";
 import { gunzipSync, gzipSync } from "node:zlib";
 
 const asrUrl = "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async";
 const ttsOrigin = "https://voice.cn-beijing.volces.com";
-const audioPacketBytes = 6400; // 200 ms, 16 kHz, signed 16-bit mono PCM.
+// Doubao recommends 100-200 ms packets sent every 100-200 ms. Live audio is forwarded
+// as it is recorded; any backlog (or a whole uploaded file) drains at 200 ms per 100 ms.
+const packetMs = 200;
+const tickMs = 100;
 const maxAudioOutput = 4 * 1024 * 1024;
+
+export function audioSpec(format = "pcm", bitRate = 32000) {
+  if (format === "mp3") {
+    const rate = Number.isFinite(bitRate) ? Math.min(Math.max(bitRate, 16000), 256000) : 32000;
+    return { format: "mp3", bytesPerSecond: rate / 8 };
+  }
+  if (format === "pcm") return { format: "pcm", bytesPerSecond: 32000 };
+  throw new VoiceError("不支持的录音格式。", 415);
+}
 
 export class VoiceError extends Error {
   constructor(message, status = 502) {
@@ -54,12 +65,13 @@ export function createVolcVoice({ apiKey, voiceId, openSocket = (url, options) =
     if (!apiKey) throw new VoiceError("请先在本机语音服务中配置豆包语音 API Key。", 503);
   }
 
-  async function recognize(pcm, signal) {
+  // A streaming session: push() audio while it is recorded, finish() when the user stops.
+  function openRecognition({ format = "pcm", bitRate, durationMs, signal, onPartial } = {}) {
     checkKey();
-    signal.throwIfAborted();
+    signal?.throwIfAborted();
+    const spec = audioSpec(format, bitRate);
+    let packetBytes = Math.max(1, Math.round(spec.bytesPerSecond * packetMs / 1000));
     const id = randomUUID();
-    const stayingOpen = new AbortController();
-    const uploadSignal = AbortSignal.any([signal, stayingOpen.signal]);
     const socket = openSocket(asrUrl, {
       headers: {
         "X-Api-Key": apiKey,
@@ -71,47 +83,141 @@ export function createVolcVoice({ apiKey, voiceId, openSocket = (url, options) =
     });
     socket.binaryType = "arraybuffer";
 
-    let abort;
-    try {
-      return await new Promise((resolve, reject) => {
-        let transcript = "";
-        abort = () => reject(signal.reason);
-        signal.addEventListener("abort", abort, { once: true });
-        socket.addEventListener("error", () => reject(new VoiceError("无法连接豆包转写，请检查语音密钥、服务权限和网络。")));
-        socket.addEventListener("close", () => reject(new VoiceError("豆包转写连接提前结束，请重试。")));
-        socket.addEventListener("message", event => {
-          try {
-            const message = decodeAsrFrame(event.data);
-            if (message.text) transcript = message.text;
-            if (message.final) resolve(transcript);
-          } catch (error) {
-            reject(error);
-          }
-        });
-        socket.addEventListener("open", async () => {
-          try {
-            const settings = {
-              user: { uid: "bedside-corgi" },
-              audio: { format: "pcm", codec: "raw", rate: 16000, bits: 16, channel: 1 },
-              request: { model_name: "bigmodel", enable_itn: true, enable_punc: true, result_type: "full" }
-            };
-            socket.send(buildAsrFrame(1, 1, Buffer.from(JSON.stringify(settings))));
-            for (let offset = 0, sequence = 2; offset < pcm.length; offset += audioPacketBytes, sequence++) {
-              uploadSignal.throwIfAborted();
-              const end = Math.min(offset + audioPacketBytes, pcm.length);
-              socket.send(buildAsrFrame(2, sequence, pcm.subarray(offset, end), end === pcm.length));
-              if (end < pcm.length) await delay(200, undefined, { signal: uploadSignal });
-            }
-          } catch (error) {
-            reject(error);
-          }
-        });
-      });
-    } finally {
-      signal.removeEventListener("abort", abort);
-      stayingOpen.abort();
+    let queue = [];
+    let queued = 0;
+    let pushed = 0;
+    let firstPushAt = 0;
+    let sequence = 1;
+    let opened = false;
+    let finishing = false;
+    let sentLast = false;
+    let settled = false;
+    let timer = null;
+    let transcript = "";
+    let resolveResult;
+    let rejectResult;
+    const result = new Promise((resolve, reject) => {
+      resolveResult = resolve;
+      rejectResult = reject;
+    });
+    result.catch(() => {});
+
+    function settle(error, text) {
+      if (settled) return;
+      settled = true;
+      clearInterval(timer);
+      signal?.removeEventListener("abort", onAbort);
+      queue = [];
       if (socket.readyState < 2) socket.close();
+      if (error) rejectResult(error);
+      else resolveResult(text);
     }
+    function onAbort() {
+      settle(signal.reason ?? new VoiceError("转写已取消。", 499));
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    function take(size) {
+      const all = queue.length === 1 ? queue[0] : Buffer.concat(queue, queued);
+      const chunk = all.subarray(0, size);
+      const rest = all.subarray(size);
+      queue = rest.length ? [rest] : [];
+      queued = rest.length;
+      return chunk;
+    }
+
+    // Recorders do not always honour the requested bit rate (WeChat DevTools records far
+    // above it), so once a second of live audio has arrived, size packets by the observed
+    // byte rate: each packet stays ~200 ms of audio and a backlog never drains slower.
+    function currentPacketBytes() {
+      if (Number.isFinite(durationMs) && durationMs > 0 && pushed > 0) {
+        return Math.max(packetBytes, Math.round((pushed / durationMs) * packetMs));
+      }
+      const elapsed = firstPushAt ? Date.now() - firstPushAt : 0;
+      if (elapsed >= 1000) {
+        return Math.max(packetBytes, Math.round((pushed / elapsed) * packetMs));
+      }
+      // Whole-file uploads without durationMs still represent <=20 s (<=100 packets of 200 ms).
+      if (finishing && pushed > 0) {
+        return Math.max(packetBytes, Math.ceil(pushed / 100));
+      }
+      return packetBytes;
+    }
+
+    function pump() {
+      if (!opened || settled || sentLast) return;
+      const size = currentPacketBytes();
+      if (!finishing && queued < size) return;
+      const chunk = take(Math.min(queued, size));
+      const last = finishing && queued === 0;
+      try {
+        socket.send(buildAsrFrame(2, ++sequence, chunk, last));
+      } catch {
+        return settle(new VoiceError("豆包转写连接中断，请重试。"));
+      }
+      if (last) {
+        sentLast = true;
+        clearInterval(timer);
+      }
+    }
+
+    socket.addEventListener("error", () => settle(new VoiceError("无法连接豆包转写，请检查语音密钥、服务权限和网络。")));
+    socket.addEventListener("close", () => settle(new VoiceError("豆包转写连接提前结束，请重试。")));
+    socket.addEventListener("message", event => {
+      try {
+        const message = decodeAsrFrame(event.data);
+        if (message.text && message.text !== transcript) {
+          transcript = message.text;
+          if (!message.final) onPartial?.(transcript);
+        }
+        if (message.final) settle(null, transcript);
+      } catch (error) {
+        settle(error);
+      }
+    });
+    socket.addEventListener("open", () => {
+      if (settled) return;
+      const settings = {
+        user: { uid: "bedside-corgi" },
+        audio: { format: spec.format, codec: "raw", rate: 16000, bits: 16, channel: 1 },
+        request: { model_name: "bigmodel", enable_itn: true, enable_punc: true, result_type: "full" }
+      };
+      try {
+        socket.send(buildAsrFrame(1, 1, Buffer.from(JSON.stringify(settings))));
+      } catch {
+        return settle(new VoiceError("豆包转写连接中断，请重试。"));
+      }
+      opened = true;
+      timer = setInterval(pump, tickMs);
+      pump();
+    });
+
+    return {
+      result,
+      push(chunk) {
+        if (settled || finishing || !chunk?.length) return;
+        if (!firstPushAt) firstPushAt = Date.now();
+        pushed += chunk.length;
+        queue.push(Buffer.from(chunk));
+        queued += chunk.length;
+      },
+      finish() {
+        if (settled || finishing) return;
+        finishing = true;
+        pump();
+      },
+      cancel() {
+        settle(new VoiceError("转写已取消。", 499));
+      }
+    };
+  }
+
+  // Whole-file fallback: the same session, drained at twice real-time speed.
+  function recognize(audio, signal, { format = "pcm", bitRate, durationMs } = {}) {
+    const session = openRecognition({ format, bitRate, durationMs, signal });
+    session.push(audio);
+    session.finish();
+    return session.result;
   }
 
   async function synthesize(text, signal) {
@@ -150,7 +256,7 @@ export function createVolcVoice({ apiKey, voiceId, openSocket = (url, options) =
     return parseSynthesis(response.body);
   }
 
-  return { recognize, synthesize };
+  return { recognize, openRecognition, synthesize };
 }
 
 export async function parseSynthesis(stream) {

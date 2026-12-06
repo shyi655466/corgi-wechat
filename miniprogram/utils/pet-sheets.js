@@ -1,23 +1,9 @@
-const sheets = [
-  require("../assets/sheet-1.data.js"),
-  require("../assets/sheet-2.data.js"),
-  require("../assets/sheet-3.data.js")
-];
-const pending = new Map();
+// Sprite sheets ship as package images; canvas.createImage and <image> load them directly.
+const sheetCount = 3;
 
 function getSheetPath(index) {
-  if (pending.has(index)) return pending.get(index);
-  const filePath = wx.env.USER_DATA_PATH + "/corgi-sheet-" + index + ".webp";
-  const write = new Promise((resolve, reject) => wx.getFileSystemManager().writeFile({
-    filePath,
-    data: sheets[index - 1],
-    encoding: "base64",
-    success: () => resolve(filePath),
-    fail: reject
-  }));
-  pending.set(index, write);
-  write.catch(() => pending.delete(index));
-  return write;
+  if (!(index >= 1 && index <= sheetCount)) return Promise.reject(new Error("Unknown sheet " + index));
+  return Promise.resolve("/assets/sheet-" + index + ".webp");
 }
 
-module.exports = { getSheetPath, sheetCount: sheets.length };
+module.exports = { getSheetPath, sheetCount };

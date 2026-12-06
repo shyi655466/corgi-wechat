@@ -29,13 +29,13 @@
         <view class="pet-stage-signal" aria-hidden="true">
           <view></view><view></view><view></view>
         </view>
-        <text aria-live="polite">{{!error && status ? status : (petPose === 'speaking' ? '正在说话' : '在被窝里等你')}}</text>
+        <text aria-live="polite">{{recording ? (recordCancel ? '松开就不发送了' : '正在听你说…') : (!error && status ? status : (petPose === 'speaking' ? '正在说话' : '在被窝里等你'))}}</text>
       </view>
     </view>
   </view>
   <scroll-view class="conversation" scroll-y scroll-into-view="{{lastMessage}}">
     <view class="messages">
-      <view wx:if="{{!messages.length}}" class="welcome">说句话，或打几个字，我会回你。</view>
+      <view wx:if="{{!messages.length}}" class="welcome">按住下方按钮说话，或打几个字，我会回你。</view>
       <view wx:for="{{messages}}" wx:key="id" id="message-{{item.id}}" class="message {{item.kind}}">
         <view class="bubble">
           <text class="speaker">{{item.kind === 'user' ? '你' : item.kind === 'read' ? '朗读' : '被窝柯基'}}</text>
@@ -53,17 +53,32 @@
     </view>
   </scroll-view>
   <view class="composer">
+    <view wx:if="{{recording}}" class="record-panel {{recordCancel ? 'record-panel--cancel' : ''}}" aria-live="polite">
+      <view class="record-wave" aria-hidden="true">
+        <view wx:for="{{[0, 1, 2, 3, 4, 5, 6]}}" wx:key="*this" style="animation-delay: -{{item * 130}}ms"></view>
+      </view>
+      <text class="record-live">{{liveText || '正在听你说…'}}</text>
+      <text class="record-hint">{{recordCancel ? '松开手指，取消发送' : '上滑取消 · 还能说 ' + recordLeft + ' 秒'}}</text>
+    </view>
+    <view wx:elif="{{liveText}}" class="record-panel record-panel--done">
+      <text class="record-live">{{liveText}}</text>
+    </view>
     <view wx:if="{{status && error}}" class="status" aria-live="polite">{{status}}</view>
     <button wx:if="{{permissionDenied}}" class="listen" bindtap="onMicSettings">麦克风设置</button>
-    <button class="record {{recording ? 'recording' : ''}} {{busy && !recording ? 'muted' : ''}}" disabled="{{busy && !recording}}" bindtap="onRecordTap">
-      {{recording ? '说完了，转成文字' : '开始录音'}}
-    </button>
+    <view
+      class="record {{recording ? 'recording' : ''}} {{recordCancel ? 'record--cancel' : ''}} {{busy && !recording && !recordPressed ? 'muted' : ''}}"
+      aria-role="button"
+      aria-label="按住说话，松开发送，上滑取消"
+      catchtouchstart="onRecordStart"
+      catchtouchmove="onRecordMove"
+      catchtouchend="onRecordEnd"
+      catchtouchcancel="onRecordCancel"
+    >{{recording ? (recordCancel ? '松开取消' : '松开发送') : (recordPressed ? '准备中…' : '按住说话')}}</view>
     <textarea
       class="draft"
       value="{{draft}}"
       bindfocus="onDraftFocus"
       bindinput="onDraft"
-      disabled="{{busy}}"
       maxlength="400"
       placeholder="写给被窝柯基…"
       placeholder-class="draft-placeholder"
@@ -72,6 +87,13 @@
     <view class="actions">
       <button class="secondary {{!draft || busy ? 'muted' : ''}}" disabled="{{!draft || busy}}" bindtap="onReadText">朗读文字</button>
       <button class="primary {{!draft || busy ? 'muted' : ''}}" disabled="{{!draft || busy}}" bindtap="onSendText">发送</button>
+    </view>
+    <view class="composer-tools">
+      <label class="auto-speak">
+        <switch class="auto-speak-switch" checked="{{autoSpeak}}" color="#b48ce8" bindchange="onAutoSpeakChange" />
+        <text>自动朗读回复</text>
+      </label>
+      <text wx:if="{{messages.length}}" class="clear-history {{busy ? 'clear-history--off' : ''}}" bindtap="onClearHistory">清空记录</text>
     </view>
     <text class="privacy-note">录音由豆包转写，对话文字由 DeepSeek 用来生成回复。</text>
   </view>

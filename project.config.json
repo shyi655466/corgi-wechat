@@ -5,11 +5,7 @@
   "miniprogramRoot": "miniprogram/",
   "libVersion": "3.18.2",
   "packOptions": {
-    "ignore": [
-      { "type": "file", "value": "assets/sheet-1.webp" },
-      { "type": "file", "value": "assets/sheet-2.webp" },
-      { "type": "file", "value": "assets/sheet-3.webp" }
-    ],
+    "ignore": [],
     "include": []
   },
   "setting": {

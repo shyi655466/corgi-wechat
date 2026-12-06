@@ -230,6 +230,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .record-wave view {
+    animation: none;
+  }
+
   .pet-stage .pet-stage-dog,
   .pet-stage .pet-stage-signal view {
     animation: none;
@@ -340,17 +344,126 @@ button::after {
   border: 0;
 }
 
-button.record {
+.record {
+  box-sizing: border-box;
   width: 100%;
-  max-width: none;
-  color: #eee4fd;
-  background: #46345f;
+  padding: 13px 14px;
   border-radius: 13px;
+  background: #46345f;
+  color: #eee4fd;
+  font-size: 15px;
+  line-height: 1.25;
+  text-align: center;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background 120ms ease-out, transform 120ms ease-out;
 }
 
-button.recording {
+.record.recording {
   color: #2c1628;
   background: #ffb6d8;
+  transform: scale(0.98);
+}
+
+.record.record--cancel {
+  color: #fff;
+  background: #c9566b;
+}
+
+.record.muted {
+  background: #352d43;
+  color: #9c8dab;
+}
+
+.record-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 12px 14px;
+  border: 1px solid #5a4673;
+  border-radius: 14px;
+  background: #2b2140;
+}
+
+.record-panel--cancel {
+  border-color: #c9566b;
+  background: #3a1f31;
+}
+
+.record-panel--done {
+  border-style: dashed;
+}
+
+.record-wave {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+}
+
+.record-wave view {
+  width: 4px;
+  height: 22px;
+  border-radius: 4px;
+  background: #ffb6d8;
+  animation: record-wave 900ms ease-in-out infinite alternate;
+}
+
+.record-panel--cancel .record-wave view {
+  background: #e98a9b;
+  animation-play-state: paused;
+}
+
+.record-live {
+  color: #fff3e4;
+  font-size: 15px;
+  line-height: 1.45;
+  text-align: center;
+}
+
+.record-hint {
+  color: #c7b8d9;
+  font-size: 12px;
+}
+
+.record-panel--cancel .record-hint {
+  color: #ffb9b3;
+}
+
+@keyframes record-wave {
+  from { transform: scaleY(0.25); }
+  to { transform: scaleY(1); }
+}
+
+.composer-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+
+.auto-speak {
+  display: flex;
+  align-items: center;
+  color: #d8c7ec;
+  font-size: 13px;
+}
+
+.auto-speak-switch {
+  margin-left: -8px;
+  transform: scale(0.72);
+}
+
+.clear-history {
+  padding: 6px 0 6px 12px;
+  color: #c7b8d9;
+  font-size: 13px;
+}
+
+.clear-history--off {
+  opacity: 0.45;
 }
 
 .draft {
@@ -394,11 +507,13 @@ button.recording {
 
 .listen {
   display: inline-block;
+  width: auto;
   margin: 4px 0;
   padding: 8px 0;
   color: #e1c6fe;
   background: transparent;
   font-size: 13px;
+  text-align: left;
 }
 
 button.muted[disabled] {
@@ -408,6 +523,12 @@ button.muted[disabled] {
 
 .listen[disabled] {
   background: transparent;
+}
+
+/* Beat WeChat's default grey disabled button (button[disabled]:not([type])). */
+button.listen[disabled]:not([type]) {
+  background-color: transparent;
+  color: #8e7fa3;
 }
 
 .privacy-note {
